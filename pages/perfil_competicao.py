@@ -5,6 +5,7 @@ import os
 import json
 import math
 import base64
+import html
 import unicodedata
 import re
 
@@ -19,15 +20,17 @@ ESCUDOS_DIR = os.path.join(BASE_DIR, "assets", "assets_escudos")
 MAPAS_DIR = os.path.join(BASE_DIR, "assets", "assets_mapas")
 TROFEUS_DIR = os.path.join(BASE_DIR, "assets", "assets_trofeus")
 
+
 def normalizar_chave(texto):
     if not texto or pd.isna(texto):
         return ""
     sem_acento = unicodedata.normalize("NFKD", str(texto)).encode("ASCII", "ignore").decode("utf-8")
     return re.sub(r"[^a-zA-Z0-9]+", "_", sem_acento.lower()).strip("_")
 
-@st.cache_data
+
+@st.cache_data(show_spinner=False)
 def get_trofeu_b64(nome_competicao):
-    if not nome_competicao or not os.path.exists(TROFEUS_DIR):
+    if not nome_competicao:
         return None
 
     nome_limpo = str(nome_competicao).strip()
@@ -37,121 +40,237 @@ def get_trofeu_b64(nome_competicao):
         f"{nome_limpo.replace(':', ' -')}.png",
     ]
 
-    for arq in candidatos:
-        caminho = os.path.join(TROFEUS_DIR, arq)
-        if os.path.exists(caminho):
-            with open(caminho, "rb") as f:
-                return base64.b64encode(f.read()).decode("utf-8")
-
-    alvo_norm = normalizar_chave(nome_limpo)
-    for arq in os.listdir(TROFEUS_DIR):
-        if arq.lower().endswith(".png"):
-            base_arq = os.path.splitext(arq)[0]
-            if base_arq.lower() == nome_limpo.lower() or normalizar_chave(base_arq) == alvo_norm:
-                with open(os.path.join(TROFEUS_DIR, arq), "rb") as f:
+    for pasta in [TROFEUS_DIR, ASSETS_COMP]:
+        if not os.path.exists(pasta):
+            continue
+        for arq in candidatos:
+            caminho = os.path.join(pasta, arq)
+            if os.path.exists(caminho):
+                with open(caminho, "rb") as f:
                     return base64.b64encode(f.read()).decode("utf-8")
+
+        alvo_norm = normalizar_chave(nome_limpo)
+        for arq in os.listdir(pasta):
+            if arq.lower().endswith(".png"):
+                base_arq = os.path.splitext(arq)[0]
+                if base_arq.lower() == nome_limpo.lower() or normalizar_chave(base_arq) == alvo_norm:
+                    with open(os.path.join(pasta, arq), "rb") as f:
+                        return base64.b64encode(f.read()).decode("utf-8")
 
     return None
 
+
 # --- 2. RECUPERAÇÃO DA COMPETIÇÃO E MODALIDADE SELECIONADAS ---
-if 'competicao_foco' not in st.session_state:
+if "competicao_foco" not in st.session_state:
     st.error("Nenhuma competição selecionada.")
     if st.button("Voltar para Competições"):
         st.switch_page("pages/comp.py")
     st.stop()
 
-nome_comp_foco = st.session_state['competicao_foco']
-modalidade_foco = st.session_state.get('modalidade_comp_foco', 'XIII')
-planilha_ativa = PLANILHA_TORNEIOS_9S if modalidade_foco == '9s' else PLANILHA_TORNEIOS_XIII
-label_modalidade = "Rugby Nines" if modalidade_foco == '9s' else "Rugby XIII"
+nome_comp_foco = st.session_state["competicao_foco"]
+modalidade_foco = st.session_state.get("modalidade_comp_foco", "XIII")
+planilha_ativa = PLANILHA_TORNEIOS_9S if modalidade_foco == "9s" else PLANILHA_TORNEIOS_XIII
+label_modalidade = "Rugby Nines" if modalidade_foco == "9s" else "Rugby XIII"
 
-# --- 3. ESTILO CSS ---
-st.markdown("""
+# --- 3. ESTILO CSS RESPONSIVO ---
+st.markdown(
+    """
     <style>
-        .container-trofeu {
+        /* Container principal padronizado com folga para a barra superior do Streamlit */
+        .block-container {
+            max-width: 1240px !important;
+            padding-top: clamp(3.75rem, 6vw, 4.5rem) !important;
+            padding-left: clamp(0.75rem, 3vw, 2.2rem) !important;
+            padding-right: clamp(0.75rem, 3vw, 2.2rem) !important;
+            padding-bottom: 2.5rem !important;
+        }
+
+        h2 {
+            font-size: clamp(1.2rem, 3vw, 1.75rem) !important;
+            line-height: 1.2 !important;
+        }
+        h3 {
+            font-size: clamp(1.02rem, 2.2vw, 1.32rem) !important;
+            line-height: 1.25 !important;
+        }
+
+        /* ---- HERO DA COMPETIÇÃO ---- */
+        .comp-hero {
             display: flex;
-            justify-content: center;
+            flex-wrap: wrap;
             align-items: center;
-            width: 100%;
-            padding-top: 5px;
+            gap: clamp(0.9rem, 2.5vw, 1.6rem);
+            padding: clamp(0.9rem, 2.2vw, 1.4rem);
+            border-radius: 14px;
+            background: rgba(128, 128, 128, 0.07);
+            border: 1px solid rgba(128, 128, 128, 0.18);
+            margin-bottom: 1rem;
+        }
+        .comp-trofeu-wrap {
+            flex: 0 0 auto;
+            width: clamp(74px, 16vw, 120px);
+            height: clamp(74px, 16vw, 120px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .comp-trofeu-img {
+            max-width: 100%;
+            max-height: 100%;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            display: block;
+        }
+        .comp-info {
+            flex: 1 1 240px;
+            min-width: 0;
+        }
+        .comp-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 0.45rem;
         }
         .tag-categoria {
-            background-color: #f0f2f6;
-            color: #31333F;
-            padding: 4px 10px;
-            border-radius: 4px;
-            font-size: 13px;
+            background-color: rgba(128, 128, 128, 0.16);
+            color: var(--text-color);
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: clamp(0.7rem, 1.6vw, 0.8rem);
             font-weight: 600;
             display: inline-block;
-            margin-bottom: 8px;
-            margin-right: 6px;
         }
         .tag-modalidade {
             background-color: #1b4d3e;
             color: #ffffff;
-            padding: 4px 10px;
-            border-radius: 4px;
-            font-size: 13px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: clamp(0.7rem, 1.6vw, 0.8rem);
             font-weight: 600;
             display: inline-block;
-            margin-bottom: 8px;
+        }
+        .comp-title {
+            font-size: clamp(1.3rem, 3.6vw, 2.05rem);
+            font-weight: 800;
+            line-height: 1.15;
+            margin: 0 0 0.4rem 0;
+            word-break: break-word;
+        }
+        .comp-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.35rem 1.1rem;
+            font-size: clamp(0.78rem, 1.8vw, 0.92rem);
+            opacity: 0.85;
+        }
+
+        /* Wrapper com rolagem horizontal suave para tabelas em telas pequenas */
+        .table-scroll {
+            width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            margin-top: 0.5rem;
+            margin-bottom: 1.25rem;
+            border-radius: 10px;
+            border: 1px solid rgba(128, 128, 128, 0.16);
+            background: rgba(128, 128, 128, 0.03);
         }
         .tabela-sem-borda {
             width: 100%;
             border-collapse: collapse;
-            font-size: 14px;
-            margin-top: 10px;
-            margin-bottom: 25px;
+            font-size: clamp(0.76rem, 1.65vw, 0.88rem);
+            color: var(--text-color);
+        }
+        .tabela-sumario {
+            min-width: 640px;
+        }
+        .tabela-hist {
+            min-width: 420px;
+        }
+        .tabela-top2 {
+            min-width: 320px;
         }
         .tabela-sem-borda th {
             border: none;
-            padding: 8px 10px;
+            padding: clamp(6px, 1.2vw, 9px) clamp(6px, 1.2vw, 10px);
             text-align: left;
             font-weight: 700;
-            color: #555;
-            border-bottom: 1px solid #eee;
+            opacity: 0.78;
+            border-bottom: 1px solid rgba(128, 128, 128, 0.22);
+            white-space: nowrap;
         }
         .tabela-sem-borda td {
             border: none;
-            padding: 6px 10px;
+            padding: clamp(5px, 1vw, 7px) clamp(6px, 1.2vw, 10px);
             vertical-align: middle;
+            border-bottom: 1px solid rgba(128, 128, 128, 0.08);
+        }
+        .tabela-sem-borda tr:last-child td {
+            border-bottom: none;
         }
         .tabela-sem-borda tr:hover {
-            background-color: rgba(0, 0, 0, 0.02);
+            background-color: rgba(128, 128, 128, 0.07);
         }
         .escudo-tab {
-            width: 24px;
-            height: 24px;
+            width: clamp(20px, 3vw, 24px);
+            height: clamp(20px, 3vw, 24px);
             object-fit: contain;
             vertical-align: middle;
+            display: block;
+            margin: 0 auto;
         }
         .col-ano {
-            font-weight: 600;
-            color: #222;
-            width: 60px;
+            font-weight: 700;
+            width: 62px;
+            white-space: nowrap;
         }
         .col-qtd {
             font-weight: 700;
             text-align: center;
-            width: 40px;
+            width: 46px;
+            white-space: nowrap;
+        }
+        .col-anos-lista {
+            opacity: 0.76;
+            font-size: clamp(0.72rem, 1.5vw, 0.84rem);
         }
         .divisoria-vertical {
-            border-left: 1px solid #f0f0f0;
+            border-left: 1px solid rgba(128, 128, 128, 0.22) !important;
         }
+
         .card-curiosidade {
-            background-color: rgba(128, 128, 128, 0.06);
+            background-color: rgba(128, 128, 128, 0.07);
             border-left: 3px solid #009c3b;
-            padding: 14px 16px;
-            border-radius: 6px;
-            margin-bottom: 14px;
-            font-size: 14.5px;
-            line-height: 1.55;
+            padding: clamp(0.75rem, 1.8vw, 1rem) clamp(0.85rem, 2vw, 1.1rem);
+            border-radius: 8px;
+            margin-bottom: 0.85rem;
+            font-size: clamp(0.82rem, 1.8vw, 0.93rem);
+            line-height: 1.5;
+        }
+
+        @media (max-width: 640px) {
+            [data-testid="stVerticalBlock"] {
+                gap: 0.65rem !important;
+            }
+            .comp-hero {
+                justify-content: center;
+            }
+            .comp-tags, .comp-meta {
+                justify-content: center;
+            }
+            .comp-title {
+                text-align: center;
+            }
         }
     </style>
-""", unsafe_allow_html=True)
+    """,
+    unsafe_allow_html=True,
+)
+
 
 # --- 4. FUNÇÕES AUXILIARES (ESCUDOS) ---
-@st.cache_data
+@st.cache_data(show_spinner=False)
 def get_escudo_b64(nome_clube):
     if not nome_clube or nome_clube == "—":
         return None
@@ -164,11 +283,13 @@ def get_escudo_b64(nome_clube):
             return None
     return None
 
+
 def get_escudo_img_tag(nome_clube):
     b64 = get_escudo_b64(nome_clube)
     if b64:
-        return f'<img class="escudo-tab" src="data:image/png;base64,{b64}" alt="{nome_clube}">'
+        return f'<img class="escudo-tab" src="data:image/png;base64,{b64}" alt="{html.escape(str(nome_clube))}">'
     return ""
+
 
 # --- 5. PROCESSAMENTO DOS DADOS DA COMPETIÇÃO ---
 def agrupar_campeoes_e_vices(historico_lista):
@@ -187,20 +308,18 @@ def agrupar_campeoes_e_vices(historico_lista):
     lista_campeoes = sorted(
         [{"clube": k, "qtd": len(v), "anos": ", ".join(v) + "."} for k, v in camp_dict.items()],
         key=lambda x: x["qtd"],
-        reverse=True
+        reverse=True,
     )
     lista_vices = sorted(
         [{"clube": k, "qtd": len(v), "anos": ", ".join(v) + "."} for k, v in vice_dict.items()],
         key=lambda x: x["qtd"],
-        reverse=True
+        reverse=True,
     )
     return lista_campeoes, lista_vices
 
-@st.cache_data
-def carregar_dados_competicao(nome_comp, caminho_planilha):
-    if not os.path.exists(caminho_planilha):
-        return None
 
+@st.cache_data(show_spinner=False)
+def carregar_dados_competicao(nome_comp, caminho_planilha, mtime):
     df = pd.read_excel(caminho_planilha, header=None)
 
     cols = []
@@ -239,12 +358,12 @@ def carregar_dados_competicao(nome_comp, caminho_planilha):
         vals_vice = df.iloc[5:, col_vice].values if col_vice is not None else [None] * len(anos)
 
         for ano, camp, vice in zip(anos, vals_camp, vals_vice):
-            camp_str = str(camp).strip().replace('\xa0', '') if pd.notna(camp) and str(camp).strip() != '' else None
-            vice_str = str(vice).strip().replace('\xa0', '') if pd.notna(vice) and str(vice).strip() != '' else None
+            camp_str = str(camp).strip().replace("\xa0", "") if pd.notna(camp) and str(camp).strip() != "" else None
+            vice_str = str(vice).strip().replace("\xa0", "") if pd.notna(vice) and str(vice).strip() != "" else None
 
             if camp_str or vice_str:
                 ano_str = str(ano).strip()
-                if ano_str.endswith('.0'):
+                if ano_str.endswith(".0"):
                     ano_str = ano_str[:-2]
                 ano_val = int(ano_str) if ano_str.isdigit() else ano_str
                 match_ano = re.search(r"\d{4}", str(ano_val))
@@ -254,7 +373,7 @@ def carregar_dados_competicao(nome_comp, caminho_planilha):
                     "ano": ano_val,
                     "ano_num": ano_num,
                     "campeao": camp_str if camp_str else "—",
-                    "vice": vice_str if vice_str else "—"
+                    "vice": vice_str if vice_str else "—",
                 })
 
     lista_campeoes, lista_vices = agrupar_campeoes_e_vices(historico_anos)
@@ -265,8 +384,9 @@ def carregar_dados_competicao(nome_comp, caminho_planilha):
         "estado": estado.title() if estado else None,
         "campeoes": lista_campeoes,
         "vices": lista_vices,
-        "historico": historico_anos
+        "historico": historico_anos,
     }
+
 
 def renderizar_tabela_sumario(camps, vices):
     max_linhas = max(len(camps), len(vices))
@@ -280,45 +400,47 @@ def renderizar_tabela_sumario(camps, vices):
         v = vices[idx] if idx < len(vices) else None
 
         escudo_c = get_escudo_img_tag(c["clube"]) if c else ""
-        nome_c = f"<b>{c['clube']}</b>" if c else ""
+        nome_c = f"<b>{html.escape(c['clube'])}</b>" if c else ""
         qtd_c = str(c["qtd"]) if c else ""
-        anos_c = c["anos"] if c else ""
+        anos_c = html.escape(c["anos"]) if c else ""
 
         escudo_v = get_escudo_img_tag(v["clube"]) if v else ""
-        nome_v = f"<b>{v['clube']}</b>" if v else ""
+        nome_v = f"<b>{html.escape(v['clube'])}</b>" if v else ""
         qtd_v = str(v["qtd"]) if v else ""
-        anos_v = v["anos"] if v else ""
+        anos_v = html.escape(v["anos"]) if v else ""
 
         linhas_html.append(
-            f'<tr>'
-            f'<td style="width:30px; text-align:center;">{escudo_c}</td>'
-            f'<td>{nome_c}</td>'
+            f"<tr>"
+            f'<td style="width:32px; text-align:center;">{escudo_c}</td>'
+            f"<td>{nome_c}</td>"
             f'<td class="col-qtd">{qtd_c}</td>'
-            f'<td style="color:#555;">{anos_c}</td>'
-            f'<td class="divisoria-vertical" style="width:30px; text-align:center;">{escudo_v}</td>'
-            f'<td>{nome_v}</td>'
+            f'<td class="col-anos-lista">{anos_c}</td>'
+            f'<td class="divisoria-vertical" style="width:32px; text-align:center;">{escudo_v}</td>'
+            f"<td>{nome_v}</td>"
             f'<td class="col-qtd">{qtd_v}</td>'
-            f'<td style="color:#555;">{anos_v}</td>'
-            f'</tr>'
+            f'<td class="col-anos-lista">{anos_v}</td>'
+            f"</tr>"
         )
 
     corpo_tabela = "".join(linhas_html)
     html_sumario = (
-        '<table class="tabela-sem-borda">'
-        '<thead><tr>'
-        '<th style="width:30px;"></th>'
-        '<th>Clube</th>'
+        '<div class="table-scroll">'
+        '<table class="tabela-sem-borda tabela-sumario">'
+        "<thead><tr>"
+        '<th style="width:32px;"></th>'
+        "<th>Clube</th>"
         '<th style="text-align:center;">Títulos</th>'
-        '<th>Anos</th>'
-        '<th class="divisoria-vertical" style="width:30px;"></th>'
-        '<th>Clube</th>'
+        "<th>Anos</th>"
+        '<th class="divisoria-vertical" style="width:32px;"></th>'
+        "<th>Clube</th>"
         '<th style="text-align:center;">Vices</th>'
-        '<th>Anos</th>'
-        '</tr></thead>'
-        f'<tbody>{corpo_tabela}</tbody>'
-        '</table>'
+        "<th>Anos</th>"
+        "</tr></thead>"
+        f"<tbody>{corpo_tabela}</tbody>"
+        "</table></div>"
     )
     st.html(html_sumario)
+
 
 # --- 6. GRÁFICO DE EVOLUÇÃO HISTÓRICA COM ESCUDOS ---
 def renderizar_grafico_evolucao(dados):
@@ -337,7 +459,7 @@ def renderizar_grafico_evolucao(dados):
         "Selecione os clubes para comparar a trajetória:",
         options=todos_campeoes,
         default=padrao_selecao,
-        key=f"ms_evolucao_{modalidade_foco}_{dados['nome']}"
+        key=f"ms_evolucao_{modalidade_foco}_{dados['nome']}",
     )
 
     if not clubes_selecionados:
@@ -394,7 +516,7 @@ def renderizar_grafico_evolucao(dados):
             marker=dict(size=6, color=cor),
             name=f"{clube} ({valor_final})",
             line=dict(color=cor, width=3, shape="hv"),
-            hovertemplate=f"<b>{clube}</b><br>Ano: %{{x}}<br>Títulos acumulados: %{{y}}<extra></extra>"
+            hovertemplate=f"<b>{clube}</b><br>Ano: %{{x}}<br>Títulos acumulados: %{{y}}<extra></extra>",
         ))
 
         b64 = get_escudo_b64(clube)
@@ -410,7 +532,7 @@ def renderizar_grafico_evolucao(dados):
                 sizey=altura_escudo,
                 xanchor="left",
                 yanchor="middle",
-                layer="above"
+                layer="above",
             ))
 
     margem_direita = (span_anos * 0.05) + (max_empates * largura_escudo * 0.95)
@@ -425,7 +547,7 @@ def renderizar_grafico_evolucao(dados):
             tickmode="array",
             tickvals=anos_unicos,
             tickformat="d",
-            range=[ano_inicial - margem_esquerda, ano_final + margem_direita]
+            range=[ano_inicial - margem_esquerda, ano_final + margem_direita],
         )
     else:
         config_xaxis = dict(
@@ -434,7 +556,7 @@ def renderizar_grafico_evolucao(dados):
             gridcolor="rgba(128, 128, 128, 0.15)",
             tickformat="d",
             dtick=max(1, round(span_anos / 10)),
-            range=[ano_inicial - margem_esquerda, ano_final + margem_direita]
+            range=[ano_inicial - margem_esquerda, ano_final + margem_direita],
         )
 
     fig.update_layout(
@@ -445,24 +567,25 @@ def renderizar_grafico_evolucao(dados):
             gridcolor="rgba(128, 128, 128, 0.15)",
             range=[-0.08 * max_titulos, teto_y],
             dtick=passo_y,
-            tickformat="d"
+            tickformat="d",
         ),
         images=imagens_escudos,
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         hovermode="x unified",
-        height=460,
+        height=440,
         margin=dict(l=10, r=20, t=30, b=20),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, use_container_width=True, config={"responsive": True})
+
 
 # --- 7. CURIOSIDADES HISTÓRICAS & TOP 2 ---
 def calcular_curiosidades_e_top2(historico):
     hist_cron = sorted(
         [h for h in historico if h["ano_num"] is not None],
-        key=lambda x: x["ano_num"]
+        key=lambda x: x["ano_num"],
     )
 
     anos_campeoes = {}
@@ -488,7 +611,7 @@ def calcular_curiosidades_e_top2(historico):
                         "clube": clube,
                         "inicio": inicio_atual,
                         "fim": ano,
-                        "qtd": seq_atual
+                        "qtd": seq_atual,
                     }
             else:
                 seq_atual = 0
@@ -509,7 +632,7 @@ def calcular_curiosidades_e_top2(historico):
                     "clube": clube,
                     "ano_ant": lista_unicos[i - 1],
                     "ano_ret": lista_unicos[i],
-                    "anos": diff
+                    "anos": diff,
                 }
 
     top2_stats = {}
@@ -528,10 +651,11 @@ def calcular_curiosidades_e_top2(historico):
     ranking_top2 = sorted(
         top2_stats.values(),
         key=lambda x: (x["total"], x["titulos"]),
-        reverse=True
+        reverse=True,
     )[:6]
 
     return melhor_seq, melhor_jejum, ranking_top2
+
 
 def renderizar_curiosidades_e_filtro_era(dados):
     historico = dados["historico"]
@@ -539,7 +663,7 @@ def renderizar_curiosidades_e_filtro_era(dados):
         return
 
     st.markdown("---")
-    col_cur, col_top2 = st.columns([1.15, 1], gap="large")
+    col_cur, col_top2 = st.columns([1.15, 1], gap="medium")
 
     melhor_seq, melhor_jejum, ranking_top2 = calcular_curiosidades_e_top2(historico)
 
@@ -549,36 +673,36 @@ def renderizar_curiosidades_e_filtro_era(dados):
         if melhor_seq["clube"] and melhor_seq["qtd"] >= 2:
             st.markdown(
                 f'<div class="card-curiosidade">'
-                f'A maior sequência de títulos da competição foi do <b>{melhor_seq["clube"]}</b>, '
+                f'A maior sequência de títulos da competição foi do <b>{html.escape(melhor_seq["clube"])}</b>, '
                 f'que no período entre <b>{melhor_seq["inicio"]}</b> e <b>{melhor_seq["fim"]}</b> '
                 f'venceu <b>{melhor_seq["qtd"]}</b> vezes seguidas.'
-                f'</div>',
-                unsafe_allow_html=True
+                f"</div>",
+                unsafe_allow_html=True,
             )
         elif melhor_seq["clube"]:
             st.markdown(
                 '<div class="card-curiosidade">'
-                'Até o momento, nenhum clube conquistou títulos consecutivos nesta competição.'
-                '</div>',
-                unsafe_allow_html=True
+                "Até o momento, nenhum clube conquistou títulos consecutivos nesta competição."
+                "</div>",
+                unsafe_allow_html=True,
             )
 
         if melhor_jejum["clube"] and melhor_jejum["anos"] > 1:
             st.markdown(
                 f'<div class="card-curiosidade">'
-                f'O maior jejum de títulos da competição foi do <b>{melhor_jejum["clube"]}</b>, '
+                f'O maior jejum de títulos da competição foi do <b>{html.escape(melhor_jejum["clube"])}</b>, '
                 f'que só voltou a conquistar de novo o título em <b>{melhor_jejum["ano_ret"]}</b> '
                 f'(após a conquista de {melhor_jejum["ano_ant"]}), encerrando um intervalo de '
                 f'<b>{melhor_jejum["anos"]}</b> anos.'
-                f'</div>',
-                unsafe_allow_html=True
+                f"</div>",
+                unsafe_allow_html=True,
             )
         else:
             st.markdown(
                 '<div class="card-curiosidade">'
-                'Ainda não há clubes com múltiplas conquistas espaçadas para cálculo de jejum.'
-                '</div>',
-                unsafe_allow_html=True
+                "Ainda não há clubes com múltiplas conquistas espaçadas para cálculo de jejum."
+                "</div>",
+                unsafe_allow_html=True,
             )
 
     with col_top2:
@@ -588,27 +712,28 @@ def renderizar_curiosidades_e_filtro_era(dados):
             for pos, item in enumerate(ranking_top2, start=1):
                 esc = get_escudo_img_tag(item["clube"])
                 linhas_t2.append(
-                    f'<tr>'
-                    f'<td style="width:28px; color:#777; font-weight:600;">{pos}º</td>'
-                    f'<td style="width:30px; text-align:center;">{esc}</td>'
-                    f'<td><b>{item["clube"]}</b></td>'
+                    f"<tr>"
+                    f'<td style="width:28px; opacity:0.7; font-weight:600;">{pos}º</td>'
+                    f'<td style="width:32px; text-align:center;">{esc}</td>'
+                    f'<td><b>{html.escape(item["clube"])}</b></td>'
                     f'<td class="col-qtd">{item["titulos"]}</td>'
-                    f'<td class="col-qtd" style="color:#666;">{item["vices"]}</td>'
-                    f'<td class="col-qtd" style="background:rgba(128,128,128,0.08); border-radius:4px;">{item["total"]}</td>'
-                    f'</tr>'
+                    f'<td class="col-qtd" style="opacity:0.75;">{item["vices"]}</td>'
+                    f'<td class="col-qtd" style="background:rgba(128,128,128,0.1); border-radius:4px;">{item["total"]}</td>'
+                    f"</tr>"
                 )
             html_t2 = (
-                '<table class="tabela-sem-borda">'
-                '<thead><tr>'
-                '<th>#</th>'
-                '<th></th>'
-                '<th>Clube</th>'
+                '<div class="table-scroll">'
+                '<table class="tabela-sem-borda tabela-top2">'
+                "<thead><tr>"
+                "<th>#</th>"
+                "<th></th>"
+                "<th>Clube</th>"
                 '<th style="text-align:center;">1º</th>'
                 '<th style="text-align:center;">2º</th>'
                 '<th style="text-align:center;">Top 2</th>'
-                '</tr></thead>'
+                "</tr></thead>"
                 f'<tbody>{"".join(linhas_t2)}</tbody>'
-                '</table>'
+                "</table></div>"
             )
             st.html(html_t2)
 
@@ -631,7 +756,7 @@ def renderizar_curiosidades_e_filtro_era(dados):
             "Atalhos de Era:",
             options=opcoes_eras,
             default="Período Personalizado",
-            key=f"era_{modalidade_foco}_{dados['nome']}"
+            key=f"era_{modalidade_foco}_{dados['nome']}",
         )
 
         if era_escolhida == "Pré-1960":
@@ -648,7 +773,7 @@ def renderizar_curiosidades_e_filtro_era(dados):
             min_value=min_ano,
             max_value=max_ano,
             value=default_range,
-            key=f"slider_era_{modalidade_foco}_{dados['nome']}"
+            key=f"slider_era_{modalidade_foco}_{dados['nome']}",
         )
 
         hist_filtrado = [
@@ -660,6 +785,7 @@ def renderizar_curiosidades_e_filtro_era(dados):
         camps_era, vices_era = agrupar_campeoes_e_vices(hist_filtrado)
         renderizar_tabela_sumario(camps_era, vices_era)
 
+
 # --- 8. MAPA GEOGRÁFICO OFFLINE DOS CAMPEÕES ---
 SIGLAS_UF = {
     "ac": "acre", "al": "alagoas", "ap": "amapa", "am": "amazonas",
@@ -668,7 +794,7 @@ SIGLAS_UF = {
     "mg": "minas_gerais", "pa": "para", "pb": "paraiba", "pr": "parana",
     "pe": "pernambuco", "pi": "piaui", "rj": "rio_de_janeiro", "rn": "rio_grande_do_norte",
     "rs": "rio_grande_do_sul", "ro": "rondonia", "rr": "roraima", "sc": "santa_catarina",
-    "sp": "sao_paulo", "se": "sergipe", "to": "tocantins"
+    "sp": "sao_paulo", "se": "sergipe", "to": "tocantins",
 }
 
 COORDENADAS_CIDADES_ESTRANGEIRAS = {
@@ -685,6 +811,7 @@ COORDENADAS_CIDADES_ESTRANGEIRAS = {
 }
 
 COMPETICOES_MAPA_MUNDI = set()
+
 
 def calcular_centroide_feature(feature):
     geom = feature.get("geometry", {})
@@ -706,7 +833,8 @@ def calcular_centroide_feature(feature):
     lat_media = sum(p[1] for p in pontos) / len(pontos)
     return (lat_media, lon_media)
 
-@st.cache_data
+
+@st.cache_data(show_spinner=False)
 def carregar_indice_coordenadas_locais():
     indice = {}
     if not os.path.exists(MAPAS_DIR):
@@ -752,7 +880,8 @@ def carregar_indice_coordenadas_locais():
 
     return indice
 
-@st.cache_data
+
+@st.cache_data(show_spinner=False)
 def carregar_mapa_clubes():
     mapa = {}
 
@@ -782,7 +911,8 @@ def carregar_mapa_clubes():
 
     return mapa
 
-@st.cache_data
+
+@st.cache_data(show_spinner=False)
 def carregar_geojson_fundo(natureza, estado=None, nome_comp=None):
     comp_norm = normalizar_chave(nome_comp)
     nat_norm = normalizar_chave(natureza)
@@ -808,7 +938,8 @@ def carregar_geojson_fundo(natureza, estado=None, nome_comp=None):
                 return json.load(f), arq
     return None, None
 
-@st.cache_data
+
+@st.cache_data(show_spinner=False)
 def extrair_linhas_geojson(geojson_obj, passo_simplificacao=1, precisao=3):
     xs, ys = [], []
     if not geojson_obj:
@@ -834,6 +965,7 @@ def extrair_linhas_geojson(geojson_obj, passo_simplificacao=1, precisao=3):
 
     return xs, ys
 
+
 def renderizar_mapa_competicao(dados):
     camps = dados.get("campeoes", [])
     if not camps:
@@ -842,7 +974,7 @@ def renderizar_mapa_competicao(dados):
     geojson_fundo, arquivo_mapa = carregar_geojson_fundo(
         dados["natureza"],
         dados.get("estado"),
-        dados.get("nome")
+        dados.get("nome"),
     )
     if not geojson_fundo:
         return
@@ -889,7 +1021,7 @@ def renderizar_mapa_competicao(dados):
                 "coord": coord,
                 "label": label_local,
                 "cidade": nome_cidade_limpo,
-                "clubes": []
+                "clubes": [],
             })["clubes"].append(c)
         else:
             nao_mapeados.append(clube)
@@ -965,7 +1097,7 @@ def renderizar_mapa_competicao(dados):
                     sizey=tamanho_escudo,
                     xanchor="center",
                     yanchor="middle",
-                    layer="above"
+                    layer="above",
                 ))
         else:
             pinos_lon.append(lon)
@@ -977,7 +1109,7 @@ def renderizar_mapa_competicao(dados):
                 "lon": lon,
                 "cidade": cidade_nome,
                 "label": label_local,
-                "clubes": lista_c
+                "clubes": lista_c,
             })
 
     fig = go.Figure()
@@ -990,27 +1122,27 @@ def renderizar_mapa_competicao(dados):
             fig.add_trace(go.Scatter(
                 x=xs_br, y=ys_br, mode="lines", fill="toself",
                 fillcolor="#e5dec9", line=dict(color="#8c8576", width=0.9),
-                hoverinfo="skip", showlegend=False
+                hoverinfo="skip", showlegend=False,
             ))
 
     fig.add_trace(go.Scatter(
         x=xs_foco, y=ys_foco, mode="lines", fill="toself",
         fillcolor="#f5f2e6", line=dict(color="rgba(130, 130, 130, 0.45)", width=0.6),
-        hoverinfo="skip", showlegend=False
+        hoverinfo="skip", showlegend=False,
     ))
 
     if lons_hover:
         fig.add_trace(go.Scatter(
             x=lons_hover, y=lats_hover, mode="markers",
             marker=dict(size=16, opacity=0),
-            hoverinfo="text", hovertext=textos_hover, showlegend=False
+            hoverinfo="text", hovertext=textos_hover, showlegend=False,
         ))
 
     if pinos_lon:
         fig.add_trace(go.Scatter(
             x=pinos_lon, y=pinos_lat, mode="markers",
             marker=dict(size=9, color="#1b4d3e", line=dict(color="#ffffff", width=1.8)),
-            hoverinfo="text", hovertext=pinos_hover, showlegend=False
+            hoverinfo="text", hovertext=pinos_hover, showlegend=False,
         ))
 
     fator_dir = 0.18 if cidades_multiplas else 0.04
@@ -1026,7 +1158,7 @@ def renderizar_mapa_competicao(dados):
             type="rect", xref="paper", yref="paper",
             x0=0, y0=0, x1=1, y1=1,
             line=dict(color="#1b4d3e", width=4),
-            fillcolor="rgba(0,0,0,0)", layer="above"
+            fillcolor="rgba(0,0,0,0)", layer="above",
         )
     ]
     anotacoes_caixas = []
@@ -1072,7 +1204,7 @@ def renderizar_mapa_competicao(dados):
                 type="rect", xref="paper", yref="paper",
                 x0=px0, y0=py0, x1=px1, y1=py1,
                 fillcolor="rgba(245, 242, 230, 0.94)",
-                line=dict(color="#1b4d3e", width=1.0), layer="below"
+                line=dict(color="#1b4d3e", width=1.0), layer="below",
             ))
 
             anotacoes_caixas.append(dict(
@@ -1080,7 +1212,7 @@ def renderizar_mapa_competicao(dados):
                 xref="x", yref="y", ax=px0, ay=py_mid,
                 axref="x domain", ayref="y domain", text="",
                 showarrow=True, arrowhead=2, arrowsize=0.65,
-                arrowwidth=1.0, arrowcolor="#1b4d3e"
+                arrowwidth=1.0, arrowcolor="#1b4d3e",
             ))
 
             anotacoes_caixas.append(dict(
@@ -1088,7 +1220,7 @@ def renderizar_mapa_competicao(dados):
                 xref="paper", yref="paper",
                 text=f"<b>{cid_info['cidade']}:</b>",
                 showarrow=False, xanchor="left", yanchor="middle",
-                font=dict(size=10, color="#1b4d3e", family="Arial, sans-serif")
+                font=dict(size=10, color="#1b4d3e", family="Arial, sans-serif"),
             ))
 
             for idx_cl, cl in enumerate(clubes_cid):
@@ -1103,7 +1235,7 @@ def renderizar_mapa_competicao(dados):
                         source=f"data:image/png;base64,{b64}",
                         xref="paper", yref="paper",
                         x=ix, y=iy, sizex=icon_w, sizey=icon_h,
-                        xanchor="center", yanchor="middle", layer="above"
+                        xanchor="center", yanchor="middle", layer="above",
                     ))
 
     fig.update_layout(
@@ -1111,56 +1243,58 @@ def renderizar_mapa_competicao(dados):
         xaxis=dict(visible=False, scaleanchor="y", scaleratio=1, range=[x0_box, x1_box]),
         yaxis=dict(visible=False, range=[y0_box, y1_box]),
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#b8d8eb",
-        height=altura_fig, margin=dict(l=4, r=4, t=4, b=4)
+        height=altura_fig, margin=dict(l=4, r=4, t=4, b=4),
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, use_container_width=True, config={"responsive": True})
 
     if nao_mapeados:
         st.caption(f"Clubes sem localidade mapeada ainda: {', '.join(nao_mapeados)}")
 
 
-dados = carregar_dados_competicao(nome_comp_foco, planilha_ativa)
+dados = (
+    carregar_dados_competicao(nome_comp_foco, planilha_ativa, os.path.getmtime(planilha_ativa))
+    if os.path.exists(planilha_ativa)
+    else None
+)
 
 # --- 9. RENDERIZAÇÃO DA PÁGINA ---
 if dados:
-    col_logo, col_info = st.columns([1, 4], vertical_alignment="center")
+    b64_trofeu = get_trofeu_b64(dados["nome"])
+    trofeu_html = (
+        f'<div class="comp-trofeu-wrap">'
+        f'<img class="comp-trofeu-img" src="data:image/png;base64,{b64_trofeu}" alt="Troféu {html.escape(dados["nome"])}" />'
+        f"</div>"
+        if b64_trofeu
+        else ""
+    )
 
-    with col_logo:
-        b64_trofeu = get_trofeu_b64(dados["nome"])
-        logo_path_legado = os.path.join(ASSETS_COMP, f"{dados['nome']}.png")
+    meta_comp = []
+    if dados["estado"]:
+        meta_comp.append(f'<span><strong>Federação:</strong> {html.escape(dados["estado"])}</span>')
+    meta_comp.append(f'<span><strong>Edições Registradas:</strong> {len(dados["historico"])}</span>')
 
-        if b64_trofeu:
-            st.markdown(
-                f'<div class="container-trofeu">'
-                f'<img src="data:image/png;base64,{b64_trofeu}" '
-                f'style="max-height:115px; width:auto; object-fit:contain;" alt="Troféu {dados["nome"]}">'
-                f'</div>',
-                unsafe_allow_html=True
-            )
-        elif os.path.exists(logo_path_legado):
-            st.markdown('<div class="container-trofeu">', unsafe_allow_html=True)
-            st.image(logo_path_legado, width=100)
-            st.markdown('</div>', unsafe_allow_html=True)
-
-    with col_info:
-        st.markdown(
-            f'<span class="tag-categoria">{dados["natureza"]}</span>'
-            f'<span class="tag-modalidade">{label_modalidade}</span>',
-            unsafe_allow_html=True
-        )
-        st.markdown(f"## {dados['nome']}")
-        if dados['estado']:
-            st.write(f"**Federação:** {dados['estado']}")
-        st.write(f"**Edições Registradas:** {len(dados['historico'])}")
-
-    st.markdown("---")
+    st.markdown(
+        f"""
+        <div class="comp-hero">
+            {trofeu_html}
+            <div class="comp-info">
+                <div class="comp-tags">
+                    <span class="tag-categoria">{html.escape(dados["natureza"])}</span>
+                    <span class="tag-modalidade">{html.escape(label_modalidade)}</span>
+                </div>
+                <div class="comp-title">{html.escape(dados["nome"])}</div>
+                <div class="comp-meta">{"".join(meta_comp)}</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     st.subheader("Quadro de Campeões e Vice-Campeões")
     renderizar_tabela_sumario(dados["campeoes"], dados["vices"])
 
     st.markdown("---")
-
     st.subheader("Resultados Ano a Ano")
 
     historico = dados["historico"]
@@ -1177,27 +1311,28 @@ if dados:
             escudo_v = get_escudo_img_tag(vice_nome)
 
             linhas_hist.append(
-                f'<tr>'
-                f'<td class="col-ano">{ano}</td>'
-                f'<td style="width:30px; text-align:center;">{escudo_c}</td>'
-                f'<td><b>{camp_nome}</b></td>'
-                f'<td style="width:30px; text-align:center;">{escudo_v}</td>'
-                f'<td>{vice_nome}</td>'
-                f'</tr>'
+                f"<tr>"
+                f'<td class="col-ano">{html.escape(str(ano))}</td>'
+                f'<td style="width:32px; text-align:center;">{escudo_c}</td>'
+                f"<td><b>{html.escape(str(camp_nome))}</b></td>"
+                f'<td style="width:32px; text-align:center;">{escudo_v}</td>'
+                f"<td>{html.escape(str(vice_nome))}</td>"
+                f"</tr>"
             )
 
         corpo_hist = "".join(linhas_hist)
         html_hist = (
-            '<table class="tabela-sem-borda">'
-            '<thead><tr>'
+            '<div class="table-scroll">'
+            '<table class="tabela-sem-borda tabela-hist">'
+            "<thead><tr>"
             '<th class="col-ano">Ano</th>'
-            '<th style="width:30px;"></th>'
-            '<th>Campeão</th>'
-            '<th style="width:30px;"></th>'
-            '<th>Vice-Campeão</th>'
-            '</tr></thead>'
-            f'<tbody>{corpo_hist}</tbody>'
-            '</table>'
+            '<th style="width:32px;"></th>'
+            "<th>Campeão</th>"
+            '<th style="width:32px;"></th>'
+            "<th>Vice-Campeão</th>"
+            "</tr></thead>"
+            f"<tbody>{corpo_hist}</tbody>"
+            "</table></div>"
         )
         st.html(html_hist)
     else:
